@@ -1,0 +1,17 @@
+.env
+.env.*
+.venv/
+__pycache__/
+.ipynb_checkpoints/
+data/
+reports/
+*.csv
+*.json
+*.parquet
+*.log
+*.html
+*.zip
+*.pem
+*.key
+.DS_Store
+venv/
