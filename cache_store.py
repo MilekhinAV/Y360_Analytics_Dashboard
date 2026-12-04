@@ -34,10 +34,10 @@ def cache_download(org,token,start,end,root,offline=False,chunk_days=31):
     with lock(root):
         covered={}; completed=[]; fetched=0
         for m in sorted(stats.glob('*/manifest.json')):
-            obj=json.loads(m.read_text()); a,b=map(date.fromisoformat,(obj['start'],obj['end']))
+            obj=json.loads(m.read_text(encoding='utf-8')); a,b=map(date.fromisoformat,(obj['start'],obj['end']))
             if obj.get('complete') is True:
                 paths=[m.parent/x for x in obj['pages']]
-                if not paths or not all(p.is_file() for p in paths) or json.loads(paths[-1].read_text()).get('iteration_key'): raise RuntimeError(f'Повреждён кэш: {m}')
+                if not paths or not all(p.is_file() for p in paths) or json.loads(paths[-1].read_text(encoding='utf-8')).get('iteration_key'): raise RuntimeError(f'Повреждён кэш: {m}')
                 completed.append((a,b,paths))
                 for day in dates(max(a,start),min(b,end)): covered[day]=True
         missing=[x for x in dates(start,end) if x not in covered]
@@ -48,7 +48,7 @@ def cache_download(org,token,start,end,root,offline=False,chunk_days=31):
                 a=missing.pop(0); b=a
                 while missing and missing[0]==b+timedelta(days=1) and (b-a).days+1<chunk_days: b=missing.pop(0)
                 folder=stats/f'{a}_{b}'; folder.mkdir(exist_ok=True); m=folder/'manifest.json'
-                state=json.loads(m.read_text()) if m.exists() else {'start':str(a),'end':str(b),'pages':[],'cursor':None,'seen':[],'complete':False}
+                state=json.loads(m.read_text(encoding='utf-8')) if m.exists() else {'start':str(a),'end':str(b),'pages':[],'cursor':None,'seen':[],'complete':False}
                 if not all((folder/p).is_file() for p in state['pages']): raise RuntimeError('Повреждена контрольная точка')
                 atomic(m,state)
                 while not state['complete']:
@@ -76,6 +76,6 @@ def cached_directory(org,token,root,offline=False,refresh=False,max_age=86400):
     root=Path(root)/str(org); p=root/'directory.json'
     with lock(root):
         if p.exists() and not refresh and (offline or time.time()-p.stat().st_mtime<max_age):
-            print('Directory: локальный снимок'); return json.loads(p.read_text())
+            print('Directory: локальный снимок'); return json.loads(p.read_text(encoding='utf-8'))
         if offline: raise RuntimeError('Нет локального снимка Directory')
         obj=directory(org,token); atomic(p,obj); return obj
