@@ -17,9 +17,12 @@ LABELS=list(SERVICES)
 def load(paths):
     frames=[]; partial=False
     for p in paths:
+        if Path(p).suffix.lower()=='.csv':
+            from csv_input import load_csv
+            frames.append(load_csv(p)); partial=True; continue
         obj=json.loads(Path(p).read_text(encoding='utf-8-sig'))
         if not isinstance(obj.get('items'),list): raise ValueError(f'Нет items: {p}')
-        frames.append(pd.DataFrame(obj['items'])); partial=bool(obj.get('iteration_key'))
+        frames.append(pd.DataFrame(obj['items'])); partial=bool(obj.get('iteration_key')) or any(Path(x).suffix.lower()=='.csv' for x in paths)
     if not frames: raise ValueError('Нет файлов')
     return pd.concat(frames,ignore_index=True),partial
 
@@ -32,7 +35,9 @@ def analyze(raw,start=None,end=None,partial=False,metadata=None,account='all'):
     start=pd.Timestamp(start or d.date.min()).normalize(); end=pd.Timestamp(end or d.date.max()).normalize()
     if start>end: raise ValueError('Начало позже конца')
     d=d[d.date.between(start,end)].copy()
-    if account!='all': d=d[d.account_type.eq(account)].copy()
+    if account!='all':
+        if 'account_type' not in d: raise ValueError('Для фильтра по типу аккаунта требуется поле account_type')
+        d=d[d.account_type.eq(account)].copy()
     if d.empty: raise ValueError('Нет записей в выбранном периоде')
     before=len(d); d=d.drop_duplicates(); duplicates=before-len(d)
     if d.duplicated(['user_id','date']).any(): raise ValueError('Конфликтующие записи на UID и дату')
@@ -119,9 +124,9 @@ def save(result,folder,figs=None,previous=None):
     csv(u,'user_statistics.csv'); csv(u[u.status.eq('Нет активности')],'inactive_users.csv'); csv(u[u.status.eq('Недостаточно данных')],'unknown_users.csv'); csv(s,'service_statistics.csv'); csv(daily,'daily_statistics.csv'); csv(pd.DataFrame([q]),'data_quality.csv')
     if 'department' in u: csv(u.groupby(['department','status']).size().rename('users'),'department_statistics.csv')
     figs=charts(result) if figs is None else figs
-    count=u.status.value_counts(); cards=''.join(f'<div class="k"><small>{html.escape(str(k))}</small><strong>{v}</strong></div>' for k,v in count.items()); warning='НЕПОЛНАЯ ВЫГРУЗКА: выводы относятся только к наблюдаемым аккаунтам.' if q['partial_source'] else 'Охват ограничен аккаунтами, возвращёнными API; пропуски не считаются нулями.'
+    count=u.status.value_counts(); cards=''.join(f'<div class="k"><small>{html.escape(str(k))}</small><strong>{v}</strong></div>' for k,v in count.items()); warning='CSV: полнота выгрузки не подтверждена; выводы относятся только к наблюдаемым аккаунтам.' if q.get('source')=='Локальный CSV' else 'НЕПОЛНАЯ ВЫГРУЗКА: выводы относятся только к наблюдаемым аккаунтам.' if q['partial_source'] else 'Охват ограничен аккаунтами, возвращёнными API; пропуски не считаются нулями.'
     body=''.join('<section>'+f.to_html(full_html=False,include_plotlyjs=False,config={'responsive':True})+'</section>' for f in figs)
-    page=f'''<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Y360 Analytics</title><style>body{{font:16px system-ui;background:#f0f3f8;color:#182538;margin:0;padding:24px}}main{{max-width:1300px;margin:auto}}.cards{{display:flex;flex-wrap:wrap;gap:12px}}.k,section{{background:white;border-radius:12px;padding:18px;margin:12px 0}}.k{{flex:1;min-width:150px}}strong{{display:block;font-size:30px}}.warning{{background:#fff3d4;padding:15px;border-radius:8px}}small{{color:#52657a}}</style><script>{get_plotlyjs()}</script><main><h1>Яндекс 360 · аналитика использования</h1><p>{start.date()} — {end.date()} · {q['users']} наблюдаемых аккаунтов · {q['rows']} записей</p><p class="warning">{warning} Пропущено пользовательских дней: {q['missing_user_days']} (относительно полного календаря; возможны изменения состава).</p><div class="cards">{cards}</div><p>Полученные письма не считаются действием пользователя. Чаты/каналы: только создание. ВКС: счётчики; общая активность дополнительно учитывает дату использования Телемоста. Неактивность не равна отсутствию входов.</p>{body}<p>Источник: API Яндекс 360 / локальный JSON. Графики отражают наблюдаемые данные.</p></main></html>'''
+    page=f'''<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Y360 Analytics</title><style>body{{font:16px system-ui;background:#f0f3f8;color:#182538;margin:0;padding:24px}}main{{max-width:1300px;margin:auto}}.cards{{display:flex;flex-wrap:wrap;gap:12px}}.k,section{{background:white;border-radius:12px;padding:18px;margin:12px 0}}.k{{flex:1;min-width:150px}}strong{{display:block;font-size:30px}}.warning{{background:#fff3d4;padding:15px;border-radius:8px}}small{{color:#52657a}}</style><script>{get_plotlyjs()}</script><main><h1>Яндекс 360 · аналитика использования</h1><p>{start.date()} — {end.date()} · {q['users']} наблюдаемых аккаунтов · {q['rows']} записей</p><p class="warning">{warning} Пропущено пользовательских дней: {q['missing_user_days']} (относительно полного календаря; возможны изменения состава).</p><div class="cards">{cards}</div><p>Полученные письма не считаются действием пользователя. Чаты/каналы: только создание. ВКС: счётчики; общая активность дополнительно учитывает дату использования Телемоста. Неактивность не равна отсутствию входов.</p>{body}<p>Источник: API Яндекс 360 / локальные JSON и CSV. Графики отражают наблюдаемые данные.</p></main></html>'''
     from dashboard_design import redesign
     from insights import enrich, anonymous, user_details
     details=user_details(result)
@@ -133,6 +138,7 @@ def save(result,folder,figs=None,previous=None):
     for uid,r in u[u.is_enabled.eq(True)].iterrows():
         rows.append(dict(uid=str(uid),login=str(r.get('email') or r.get('nickname') or ''),name=str(r.get('name') or ''),department=str(r.get('department') or ''),status=r.status,active_days=int(r.active_days),observed_days=int(r.observed_days),known_days=int(r.known_days),last_active=str(r.last_active_date.date()) if pd.notna(r.last_active_date) else '',regularity=r.regularity,weekday_regularity=classify(r.active_workdays,r.known_workdays,len(pd.bdate_range(start,end))),workdays=int(r.active_workdays),known_workdays=int(r.known_workdays),metrics={c:None if pd.isna(r[c]) else float(r[c]) for c in METRICS},values=[-1 if pd.isna(r[x]) else int(r[x]) for x in LABELS]))
     rendered=enrich(redesign(page,rows),result,previous)
+    rendered=rendered.replace('Y360 Analytics v2.4','Y360 Analytics v2.4.1').replace('Y360 ANALYTICS / 2.4','Y360 ANALYTICS / 2.4.1')
     (folder/'dashboard.html').write_text(rendered,encoding='utf-8')
     (folder/'dashboard_management.html').write_text(anonymous(rendered),encoding='utf-8')
     return figs
